@@ -651,6 +651,17 @@ class HKXExport(HKXIO, bpy_extras.io_utils.ExportHelper):
         default=False,
     )
 
+    root_to_com: bpy.props.BoolProperty(
+        name="Root placement into COM",
+        description=(
+            "Write NPC and NPC Root at the origin (keeping their scale) and carry "
+            "their placement on NPC COM instead. The game places NPC Root on the "
+            "actor and has no track for NPC, so a character placed in the scene by "
+            "moving its whole skeleton would otherwise lose that placement"
+        ),
+        default=True,
+    )
+
     framerot: mathutils.Matrix
     framerotinv: mathutils.Matrix
 
@@ -783,6 +794,40 @@ class HKXExport(HKXIO, bpy_extras.io_utils.ExportHelper):
         self.report({"INFO"}, "Exported %s successfully" % self.filepath)
         return {"FINISHED"}
 
+    ROOT_BONES = ("NPC", "NPC Root [Root]")
+    COM_BONE = "NPC COM [COM ]"
+
+    @staticmethod
+    def root_rebase(armature):
+        """Object-space matrices to write instead of the current ones, for the
+        root bones and the helpers hanging off NPC Root, at the current frame.
+
+        NPC and NPC Root go to the origin, unrotated, keeping their scale.
+        Their other children (camera, AnimObjectA/B, x_NPC helpers) keep their
+        place relative to NPC Root. NPC COM and the body are not in the map:
+        they are written unchanged, so once the converter makes them relative
+        to a root at the origin, the COM carries the whole placement.
+        """
+        pose = armature.pose.bones
+        root = pose.get(HKXExport.ROOT_BONES[-1])
+        if not root:
+            return {}
+        out = {}
+        for name in HKXExport.ROOT_BONES:
+            pb = pose.get(name)
+            if pb:
+                out[name] = mathutils.Matrix.LocRotScale(
+                    None, None, pb.matrix.to_scale()
+                )
+        new_root = out[root.name]
+        old_root_inv = root.matrix.inverted()
+        stack = [c for c in root.children if c.name != HKXExport.COM_BONE]
+        while stack:
+            pb = stack.pop()
+            out[pb.name] = new_root @ old_root_inv @ pb.matrix
+            stack.extend(pb.children)
+        return out
+
     def export_animation(self, document, context: bpy.types.Context):
         armature = context.view_layer.objects.active
 
@@ -832,9 +877,11 @@ class HKXExport(HKXIO, bpy_extras.io_utils.ExportHelper):
                 subframe, frame = math.modf(self.frame_interval[0] + i * self.framestep)
                 context.scene.frame_set(int(frame), subframe=subframe)
 
+            rebase = self.root_rebase(armature) if self.root_to_com else {}
+
             for bone, track in zip(pbones, tracks):
                 # read current object-space transform
-                loc, rot, scl = bone.matrix.decompose()
+                loc, rot, scl = rebase.get(bone.name, bone.matrix).decompose()
 
                 # rotate to output frame
                 mat = (
