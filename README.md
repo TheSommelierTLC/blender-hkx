@@ -60,8 +60,66 @@ Any custom properties on the Armature object will be exported as float tracks, i
 
 ## Build instructions
 
-To build the converter tool from source, you need:
+The converter (`blender-hkx.exe`) is built with [xmake](https://xmake.io) and MSVC. The
+Blender addon itself (`io_hkx_animation/`) is plain Python and needs no build.
 
-- Visual Studio 2019
-- Havok SDK 2010 2.0-r1
-- pugixml
+### What you need
+
+- **Visual Studio** (or the Build Tools) with the **Desktop development with C++**
+  workload. Verified with VS 2026 (MSVC 14.5x); the 2010 Havok libraries link fine with
+  the current toolset, no older toolset required.
+- **xmake** 3.x (`winget install xmake` or the installer from xmake.io).
+- **Havok SDK 2010 2.0-r1**, the PC XS package
+  (`Havok_Physics_Animation_2010-2-0_PC_XS_win32_VS2008_keycode_perpetual_20101115.zip`).
+  It cannot be redistributed: obtain it yourself. Only its 32-bit VS2008 libraries
+  exist, which is why the converter is a 32-bit (x86) program.
+- **pugixml**, a git submodule in `extern/pugixml`.
+
+### Layout
+
+`xmake.lua` expects the SDK in a folder named `Havok SDK/2010_2_0`, next to the repo:
+
+```txt
+<parent>/
+  ├─ blender-hkx/            <- this repo
+  └─ Havok SDK/
+      └─ 2010_2_0/
+          ├─ Source/
+          └─ Lib/win32_net_9-0/release_multithreaded/*.lib
+```
+
+The SDK zip unpacks as `hk2010_2_0_r1`. Rename it to `2010_2_0`, or keep it and add a
+link, from a Command Prompt in `Havok SDK`:
+
+```bat
+mklink /D 2010_2_0 hk2010_2_0_r1
+```
+
+### Build
+
+```bat
+git clone --recursive https://github.com/TheSommelierTLC/blender-hkx
+cd blender-hkx
+xmake f -p windows -a x86 -m release -y
+xmake build -y
+```
+
+Output: `build/windows/x86/release/blender-hkx.exe`. Run it with no arguments: it prints
+its version banner.
+
+Notes:
+
+- **`-p windows` matters.** Run from Git Bash or MSYS, xmake otherwise picks MinGW and
+  fails with `cannot get program for cxx`. No Developer Command Prompt is needed: xmake
+  finds MSVC by itself.
+- Already cloned without `--recursive`? `git submodule update --init`.
+- The warning `includedir '..\Havok SDK0_2_0\compat' not found` is harmless.
+- Debug build: `xmake f -p windows -a x86 -m debug -y`, then `xmake build -y`.
+
+### Install
+
+1. Zip the `io_hkx_animation` folder and install it in Blender: **Edit > Preferences >
+   Get Extensions > Install from Disk**. Restart Blender after updating it: add-on
+   code is only loaded at startup.
+2. In the addon's preferences, point the converter path at `blender-hkx.exe` (with
+   `hkxc.exe` beside it for 64-bit files, see the top of this page).
